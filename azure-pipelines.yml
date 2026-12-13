@@ -1,0 +1,74 @@
+trigger:
+  branches:
+    include:
+      - "*"
+
+pr:
+  branches:
+    include:
+      - "*"
+
+parameters:
+  - name: azureServiceConnection
+    type: string
+    default: ""
+  - name: terraformVersion
+    type: string
+    default: "1.11.4"
+  - name: environments
+    type: object
+    default:
+      - name: Dev
+        directory: environment/Dev
+      - name: QA
+        directory: environment/QA
+      - name: Prod
+        directory: environment/Prod
+
+stages:
+  - ${{ each environment in parameters.environments }}:
+      - stage: Terraform_${{ environment.name }}
+        displayName: Terraform ${{ environment.name }} plan
+        dependsOn: []
+        jobs:
+          - job: Plan
+            displayName: Validate and plan
+            pool:
+              vmImage: ubuntu-latest
+            steps:
+              - checkout: self
+
+              - bash: |
+                  set -euo pipefail
+
+                  version="$TERRAFORM_VERSION"
+                  install_dir="$(Agent.TempDirectory)/terraform-${version}"
+                  archive="terraform_${version}_linux_amd64.zip"
+
+                  mkdir -p "$install_dir"
+                  curl -fsSLo "$install_dir/$archive" \
+                    "https://releases.hashicorp.com/terraform/${version}/${archive}"
+                  curl -fsSLo "$install_dir/terraform_${version}_SHA256SUMS" \
+                    "https://releases.hashicorp.com/terraform/${version}/terraform_${version}_SHA256SUMS"
+                  (cd "$install_dir" && grep -F "$archive" "terraform_${version}_SHA256SUMS" | sha256sum -c -)
+                  unzip -oq "$install_dir/$archive" -d "$install_dir"
+                  chmod +x "$install_dir/terraform"
+
+                  echo "##vso[task.prependpath]$install_dir"
+                  "$install_dir/terraform" version
+                displayName: Install Terraform
+                env:
+                  TERRAFORM_VERSION: ${{ parameters.terraformVersion }}
+
+              - task: AzureCLI@2
+                displayName: Terraform init, validate, and plan
+                inputs:
+                  azureSubscription: ${{ parameters.azureServiceConnection }}
+                  scriptType: bash
+                  scriptLocation: inlineScript
+                  workingDirectory: $(Build.SourcesDirectory)/${{ environment.directory }}
+                  inlineScript: |
+                    set -euo pipefail
+                    terraform init -input=false -lock-timeout=5m
+                    terraform validate -no-color
+                    terraform plan -input=false -lock-timeout=5m -no-color
