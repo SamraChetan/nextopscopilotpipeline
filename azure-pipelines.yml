@@ -15,9 +15,6 @@ parameters:
   - name: azureServiceConnection
     type: string
     default: ""
-  - name: terraformVersion
-    type: string
-    default: "1.11.4"
   - name: environments
     type: object
     default:
@@ -39,52 +36,6 @@ stages:
 
             steps:
               - checkout: self
-
-              - task: PowerShell@2
-                inputs:
-                  targetType: inline
-                  pwsh: true
-                  script: |
-                    $ErrorActionPreference = "Stop"
-
-                    $version = $env:TERRAFORM_VERSION
-                    $platform = if ($IsWindows) { "windows" } else { "linux" }
-                    $installDir = Join-Path $env:AGENT_TEMPDIRECTORY "terraform-$version"
-                    $archive = "terraform_${version}_${platform}_amd64.zip"
-                    $archivePath = Join-Path $installDir $archive
-                    $checksumsPath = Join-Path $installDir "terraform_${version}_SHA256SUMS"
-
-                    New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-                    Invoke-WebRequest `
-                      -Uri "https://releases.hashicorp.com/terraform/$version/$archive" `
-                      -OutFile $archivePath
-                    Invoke-WebRequest `
-                      -Uri "https://releases.hashicorp.com/terraform/$version/terraform_${version}_SHA256SUMS" `
-                      -OutFile $checksumsPath
-
-                    $checksumLine = Get-Content $checksumsPath |
-                      Where-Object { $_ -match [regex]::Escape($archive) } |
-                      Select-Object -First 1
-                    if (-not $checksumLine) {
-                      throw "Could not find a checksum for $archive."
-                    }
-
-                    $expectedHash = ($checksumLine -split "\s+")[0]
-                    $actualHash = (Get-FileHash $archivePath -Algorithm SHA256).Hash
-                    if ($actualHash -ne $expectedHash) {
-                      throw "Terraform archive checksum verification failed."
-                    }
-
-                    Expand-Archive -LiteralPath $archivePath -DestinationPath $installDir -Force
-                    Write-Host "##vso[task.prependpath]$installDir"
-                    $terraformPath = Join-Path $installDir "terraform"
-                    if ($platform -eq "windows") {
-                      $terraformPath = "$terraformPath.exe"
-                    }
-                    & $terraformPath version
-                displayName: Install Terraform
-                env:
-                  TERRAFORM_VERSION: ${{ parameters.terraformVersion }}
 
               - task: AzureCLI@2
                 displayName: Terraform init, validate, and plan
