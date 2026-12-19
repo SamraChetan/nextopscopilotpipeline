@@ -34,6 +34,18 @@ resource "azurerm_network_security_group" "nsg" {
     source_address_prefix      = each.value.ssh_source_cidr
     destination_address_prefix = "*"
   }
+
+  security_rule {
+    name                       = "AllowHTTP"
+    priority                   = 110
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "80"
+    source_address_prefix      = "*"
+    destination_address_prefix = "*"
+  }
 }
 
 resource "azurerm_network_interface" "nic" {
@@ -82,4 +94,19 @@ resource "azurerm_linux_virtual_machine" "vm" {
     sku       = each.value.image_sku
     version   = each.value.image_version
   }
+}
+
+resource "azurerm_virtual_machine_extension" "nginx" {
+  for_each = var.virtual_machines
+
+  name                       = "${each.value.name}-nginx"
+  virtual_machine_id         = azurerm_linux_virtual_machine.vm[each.key].id
+  publisher                  = "Microsoft.Azure.Extensions"
+  type                       = "CustomScript"
+  type_handler_version       = "2.1"
+  auto_upgrade_minor_version = true
+
+  settings = jsonencode({
+    commandToExecute = "apt-get update -y && apt-get install -y nginx && systemctl enable --now nginx"
+  })
 }

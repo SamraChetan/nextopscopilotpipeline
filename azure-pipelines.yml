@@ -26,12 +26,12 @@ parameters:
       - name: QA
         directory: environment/QA
       - name: Prod
-        directory: environment/Prod
+        directory: environment/prod
 
 stages:
   - ${{ each environment in parameters.environments }}:
       - stage: Terraform_${{ environment.name }}
-        displayName: Terraform ${{ environment.name }} plan
+        displayName: Terraform ${{ environment.name }} plan and apply
         dependsOn: []
         jobs:
           - job: Plan
@@ -99,5 +99,18 @@ stages:
                     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                     terraform validate -no-color
                     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-                    terraform plan -input=false -lock-timeout=5m -no-color
+                    terraform plan -input=false -lock-timeout=5m -no-color -out=tfplan
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+              - task: AzureCLI@2
+                displayName: Terraform apply
+                condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+                inputs:
+                  azureSubscription: ${{ parameters.azureServiceConnection }}
+                  scriptType: pscore
+                  scriptLocation: inlineScript
+                  workingDirectory: $(Build.SourcesDirectory)/${{ environment.directory }}
+                  inlineScript: |
+                    $ErrorActionPreference = "Stop"
+                    terraform apply -input=false -lock-timeout=5m -no-color -auto-approve tfplan
                     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
